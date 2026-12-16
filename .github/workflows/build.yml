@@ -1,0 +1,52 @@
+name: Build b2q kernel
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      UPSTREAM_COMMIT: d74658b96e25068f71203c4be3d2c2c827f8b10c
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch upstream source at pinned commit
+        run: |
+          curl -L --retry 3 -o linux.tar.gz \
+            "https://codeload.github.com/torvalds/linux/tar.gz/${UPSTREAM_COMMIT}"
+          mkdir src && tar -xzf linux.tar.gz -C src --strip-components=1
+
+      - name: Apply b2q patch and config
+        run: |
+          cd src
+          patch -p1 < ../patch/b2q-support.patch
+          cp ../config/arm64-b2q.config .config
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev lz4 zstd cpio
+
+      - name: Build Image, b2q DTB and modules
+        run: |
+          cd src
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- qcom/sm8350-samsung-b2q.dtb
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          cp src/arch/arm64/boot/Image out/
+          cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dtb out/
+          make -C src ARCH=arm64 INSTALL_MOD_PATH="$PWD/out/modules" \
+            INSTALL_MOD_STRIP=1 modules_install
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b2q-kernel
+          path: out/
