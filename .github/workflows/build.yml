@@ -43,8 +43,8 @@ jobs:
           mkdir -p out
           cp src/arch/arm64/boot/Image out/
           cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dtb out/
-          make -C src ARCH=arm64 INSTALL_MOD_PATH="$PWD/out/modules" \
-            INSTALL_MOD_STRIP=1 modules_install
+          make -C src ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            INSTALL_MOD_PATH="$PWD/out/modules" INSTALL_MOD_STRIP=1 modules_install
 
       - uses: actions/upload-artifact@v4
         with:
