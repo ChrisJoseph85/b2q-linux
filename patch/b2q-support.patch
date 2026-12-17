@@ -1,7 +1,7 @@
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+diff --git i/arch/arm64/boot/dts/qcom/Makefile w/arch/arm64/boot/dts/qcom/Makefile
 index 88230c4e0..0155e7ff0 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
+--- i/arch/arm64/boot/dts/qcom/Makefile
++++ w/arch/arm64/boot/dts/qcom/Makefile
 @@ -420,6 +420,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-pipa.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-hdk.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-microsoft-surface-duo2.dtb
@@ -10,30 +10,11 @@ index 88230c4e0..0155e7ff0 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx214.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx215.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-hdk.dtb
-diff --git a/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
-new file mode 100644
-index 000000000..6b0df3d0d
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
-@@ -0,0 +1,12 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+//
-+// Samsung firmware/TZ carve-outs from the live bootloader FDT
-+// (/sys/firmware/fdt, pulled 2026-12-16). Reserved so the kernel never
-+// maps or allocates over protected memory. Overlaps with the mainline
-+// set are intentional and harmless.
-+
-+&reserved_memory {
-+	sec_debug_rdx_bootdev: sec_debug_rdx_bootdev {
-+		reg = <0x1 0x0 0x0 0xad00000>;
-+	};
-+};
 diff --git a/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts
 new file mode 100644
-index 000000000..12d45f2f8
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dts
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,292 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Samsung Galaxy Z Flip3 (SM-F711B) - SM8350 "b2q"
@@ -234,9 +215,10 @@ index 000000000..12d45f2f8
 + * (sec_log=0x200000@0xF0200000).
 + */
 +&reserved_memory {
-+	ramoops_region: ramoops@f0200000 {
++	ramoops_region: ramoops@f0b00000 {
 +		compatible = "ramoops";
-+		reg = <0x0 0xf0200000 0x0 0x100000>;
++		reg = <0x0 0xf0b00000 0x0 0x100000>;
++		no-map;
 +		record-size = <0x40000>;
 +		console-size = <0x40000>;
 +		ftrace-size = <0x40000>;
@@ -247,6 +229,7 @@ index 000000000..12d45f2f8
 +/* ---------------------------------------------------------------- storage */
 +&ufs_mem_hc {
 +	status = "okay";
++	/delete-property/ iommus;
 +
 +	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
 +
@@ -271,6 +254,8 @@ index 000000000..12d45f2f8
 +
 +&usb_1_dwc3 {
 +	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++	/delete-property/ iommus;
 +};
 +
 +&usb_1_hsphy {
@@ -294,17 +279,121 @@ index 000000000..12d45f2f8
 +
 +/* ------------------------------------------------------------ pin control */
 +&tlmm {
-+	/*
-+	 * Headless: keep both AMOLED panels in reset (active low) from the
-+	 * first moment.  TLMM 17 = cover panel, TLMM 22 = inner panel.
-+	 * GPIO_ACTIVE_HIGH + output-low drives the physical line low.
-+	 */
-+	panel-reset-hog {
-+		gpio-hog;
-+		gpios = <17 GPIO_ACTIVE_HIGH>, <22 GPIO_ACTIVE_HIGH>;
-+		output-low;
-+		line-name = "panel-resets";
++	gpio-reserved-ranges = <52 8>;
++};
++
++/*
++ * Disable early-boot crash suspects on SM8350:
++ * - apps_smmu has no qcom,skip-init in mainline and resets active UEFI splash DMA
++ * - llcc writes SCT / EDAC registers that may be TZ/bootloader-locked
++ * - scm sram points at 0x1468001c (TZ IMEM) instead of stock 0x146bf01c
++ */
++&apps_smmu {
++	status = "disabled";
++};
++
++&scm {
++	/delete-property/ sram;
++};
++
++&soc {
++	system-cache-controller@9200000 {
++		status = "disabled";
++	};
++
++	sram@14680000 {
++		status = "disabled";
 +	};
 +};
 +
 +#include "sm8350-samsung-b2q-reserved.dtsi"
+diff --git a/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-reserved.dtsi
+@@ -0,0 +1,85 @@
++// SPDX-License-Identifier: BSD-3-Clause
++//
++// Samsung firmware/TZ carve-outs from the live bootloader FDT
++// (/sys/firmware/fdt, pulled 2026-12-16). Reserved so the kernel never
++// maps or allocates over protected memory. Overlaps with the mainline
++// set are intentional and harmless.
++
++&reserved_memory {
++	sec_debug_rdx_bootdev: sec_debug_rdx_bootdev {
++		reg = <0x1 0x0 0x0 0xad00000>;
++	};
++
++	/* Samsung secure-world / bootloader owned regions (stock FDT). */
++	tima_region: tima_region@b0100000 {
++		reg = <0x0 0xb0100000 0x0 0x100000>;
++		no-map;
++	};
++
++	uh_heap_region: uh_heap_region@b0200000 {
++		reg = <0x0 0xb0200000 0x0 0x200000>;
++		no-map;
++	};
++
++	uh_guest_region: uh_guest_region@b0400000 {
++		reg = <0x0 0xb0400000 0x0 0x1400000>;
++		no-map;
++	};
++
++	hdm_region: hdm_region@9fb00000 {
++		reg = <0x0 0x9fb00000 0x0 0x1000>;
++		no-map;
++	};
++
++	kaslr_region: kaslr_region@a0001000 {
++		reg = <0x0 0xa0001000 0x0 0x1000>;
++		no-map;
++	};
++
++
++	splash_memory: splash_region@e4000000 {
++		reg = <0x0 0xe4000000 0x0 0x2300000>;
++		no-map;
++	};
++
++	dfps_data_region: dfps_data_region@e6300000 {
++		reg = <0x0 0xe6300000 0x0 0x100000>;
++		no-map;
++	};
++
++	sec_debug_region: sec_debug_region@f0000000 {
++		reg = <0x0 0xf0000000 0x0 0x900000>;
++		no-map;
++	};
++
++	ss_plog_region: ss_plog@f0900000 {
++		reg = <0x0 0xf0900000 0x0 0x200000>;
++		no-map;
++	};
++
++	/* Subsystem firmware regions (stock addresses; mainline's differ). */
++	pil_spss_region: pil_spss_region@8b51c000 {
++		reg = <0x0 0x8b51c000 0x0 0x100000>;
++		no-map;
++	};
++
++	pil_camera_region: pil_camera_region@9b800000 {
++		reg = <0x0 0x9b800000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_video_region: pil_video_region@9bd00000 {
++		reg = <0x0 0x9bd00000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_cvp_region: pil_cvp_region@9c200000 {
++		reg = <0x0 0x9c200000 0x0 0x500000>;
++		no-map;
++	};
++
++	pil_slpi_region: pil_slpi_region@9c700000 {
++		reg = <0x0 0x9c700000 0x0 0x1600000>;
++		no-map;
++	};
++};
