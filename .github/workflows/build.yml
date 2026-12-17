@@ -15,9 +15,9 @@ jobs:
 
       - name: Fetch upstream source at pinned commit
         run: |
-          curl -L --retry 3 -o linux.tar.gz \
-            "https://codeload.github.com/torvalds/linux/tar.gz/${UPSTREAM_COMMIT}"
-          mkdir src && tar -xzf linux.tar.gz -C src --strip-components=1
+          mkdir src && git -C src init
+          git -C src fetch --depth 1 https://github.com/torvalds/linux.git "${UPSTREAM_COMMIT}"
+          git -C src checkout FETCH_HEAD
 
       - name: Apply b2q patch and config
         run: |
