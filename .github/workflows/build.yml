@@ -36,13 +36,14 @@ jobs:
         run: |
           cd src
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- qcom/sm8350-samsung-b2q.dtb
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- qcom/sm8350-samsung-b2q.dtb qcom/sm8350-samsung-b2q-full.dtb
 
       - name: Collect artifacts
         run: |
           mkdir -p out
           cp src/arch/arm64/boot/Image out/
           cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dtb out/
+          cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-full.dtb out/
           make -C src ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             INSTALL_MOD_PATH="$PWD/out/modules" INSTALL_MOD_STRIP=1 modules_install
 
