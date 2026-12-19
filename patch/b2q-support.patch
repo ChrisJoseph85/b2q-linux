@@ -1087,6 +1087,82 @@ index 158f294c1..06d75a578 100644
  	if (qcadev && qcadev->support_hfp_hw_offload)
  		qca_configure_hfp_offload(hdev);
  
+diff --git i/drivers/power/supply/max77705_charger.c w/drivers/power/supply/max77705_charger.c
+index ca9ad041f..0fa4e735f 100644
+--- i/drivers/power/supply/max77705_charger.c
++++ w/drivers/power/supply/max77705_charger.c
+@@ -38,6 +38,7 @@ static enum power_supply_property max77705_charger_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
+ };
+ 
+ static irqreturn_t max77705_aicl_irq(int irq, void *irq_drv_data)
+@@ -359,6 +360,36 @@ static int max77705_get_charge_current(struct max77705_charger_data *chg,
+ 	return 0;
+ }
+ 
++/*
++ * The charger has no capacity information of its own, so the end threshold is
++ * exposed as a charge-enable control: 0 stops charging, any value in 1..100
++ * allows charging.  Hysteresis (stop at 80%, resume at 70%) is done in
++ * userspace by b2q-charge-limit, which owns the capacity source.
++ */
++static int max77705_get_charge_end_threshold(struct max77705_charger_data *chg,
++						int *val)
++{
++	unsigned int reg_data;
++	int ret;
++
++	ret = regmap_field_read(chg->rfield[MAX77705_CHG_EN], &reg_data);
++	if (ret)
++		return ret;
++
++	*val = reg_data ? 100 : 0;
++
++	return 0;
++}
++
++static int max77705_set_charge_end_threshold(struct max77705_charger_data *chg,
++						int val)
++{
++	if (val < 0 || val > 100)
++		return -EINVAL;
++
++	return regmap_field_write(chg->rfield[MAX77705_CHG_EN], val ? 1 : 0);
++}
++
+ static int max77705_set_float_voltage(struct max77705_charger_data *chg,
+ 					int float_voltage)
+ {
+@@ -412,6 +443,8 @@ static int max77705_chg_get_property(struct power_supply *psy,
+ 		return max77705_get_charge_current(chg, &val->intval);
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+ 		return max77705_get_float_voltage(chg, &val->intval);
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
++		return max77705_get_charge_end_threshold(chg, &val->intval);
+ 	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
+ 		val->intval = chg->bat_info->voltage_max_design_uv;
+ 		break;
+@@ -449,6 +482,9 @@ static int max77705_set_property(struct power_supply *psy,
+ 					   MAX77705_CURRENT_CHGIN_STEP,
+ 					   val->intval);
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
++		err = max77705_set_charge_end_threshold(chg, val->intval);
++		break;
+ 	default:
+ 		err = -EINVAL;
+ 	}
+@@ -462,6 +498,7 @@ static int max77705_property_is_writeable(struct power_supply *psy,
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
+ 		return true;
+ 	default:
+ 		return false;
 diff --git i/include/linux/types.h w/include/linux/types.h
 index 53e0adca4..567b63cc1 100644
 --- i/include/linux/types.h
