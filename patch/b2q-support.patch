@@ -1088,7 +1088,7 @@ index 158f294c1..06d75a578 100644
  		qca_configure_hfp_offload(hdev);
  
 diff --git i/drivers/power/supply/max77705_charger.c w/drivers/power/supply/max77705_charger.c
-index ca9ad041f..0fa4e735f 100644
+index ca9ad041f..1737d0da6 100644
 --- i/drivers/power/supply/max77705_charger.c
 +++ w/drivers/power/supply/max77705_charger.c
 @@ -38,6 +38,7 @@ static enum power_supply_property max77705_charger_props[] = {
@@ -1099,7 +1099,7 @@ index ca9ad041f..0fa4e735f 100644
  };
  
  static irqreturn_t max77705_aicl_irq(int irq, void *irq_drv_data)
-@@ -359,6 +360,36 @@ static int max77705_get_charge_current(struct max77705_charger_data *chg,
+@@ -359,6 +360,43 @@ static int max77705_get_charge_current(struct max77705_charger_data *chg,
  	return 0;
  }
  
@@ -1108,6 +1108,11 @@ index ca9ad041f..0fa4e735f 100644
 + * exposed as a charge-enable control: 0 stops charging, any value in 1..100
 + * allows charging.  Hysteresis (stop at 80%, resume at 70%) is done in
 + * userspace by b2q-charge-limit, which owns the capacity source.
++ *
++ * CHG_CNFG_00 bit 0 is the charger enable (the same bit the driver programs at
++ * init through MAX77705_MODE).  CHG_CNFG_09 bit 7 is not the charge enable: on
++ * hardware it can be cleared while CHG_OK and the charge details stay in
++ * constant-current state.
 + */
 +static int max77705_get_charge_end_threshold(struct max77705_charger_data *chg,
 +						int *val)
@@ -1115,11 +1120,11 @@ index ca9ad041f..0fa4e735f 100644
 +	unsigned int reg_data;
 +	int ret;
 +
-+	ret = regmap_field_read(chg->rfield[MAX77705_CHG_EN], &reg_data);
++	ret = regmap_read(chg->regmap, MAX77705_CHG_REG_CNFG_00, &reg_data);
 +	if (ret)
 +		return ret;
 +
-+	*val = reg_data ? 100 : 0;
++	*val = (reg_data & MAX77705_CHG_MASK) ? 100 : 0;
 +
 +	return 0;
 +}
@@ -1130,13 +1135,15 @@ index ca9ad041f..0fa4e735f 100644
 +	if (val < 0 || val > 100)
 +		return -EINVAL;
 +
-+	return regmap_field_write(chg->rfield[MAX77705_CHG_EN], val ? 1 : 0);
++	return regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_00,
++				  MAX77705_CHG_MASK,
++				  val ? MAX77705_CHG_MASK : 0);
 +}
 +
  static int max77705_set_float_voltage(struct max77705_charger_data *chg,
  					int float_voltage)
  {
-@@ -412,6 +443,8 @@ static int max77705_chg_get_property(struct power_supply *psy,
+@@ -412,6 +450,8 @@ static int max77705_chg_get_property(struct power_supply *psy,
  		return max77705_get_charge_current(chg, &val->intval);
  	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
  		return max77705_get_float_voltage(chg, &val->intval);
@@ -1145,7 +1152,7 @@ index ca9ad041f..0fa4e735f 100644
  	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
  		val->intval = chg->bat_info->voltage_max_design_uv;
  		break;
-@@ -449,6 +482,9 @@ static int max77705_set_property(struct power_supply *psy,
+@@ -449,6 +489,9 @@ static int max77705_set_property(struct power_supply *psy,
  					   MAX77705_CURRENT_CHGIN_STEP,
  					   val->intval);
  		break;
@@ -1155,7 +1162,7 @@ index ca9ad041f..0fa4e735f 100644
  	default:
  		err = -EINVAL;
  	}
-@@ -462,6 +498,7 @@ static int max77705_property_is_writeable(struct power_supply *psy,
+@@ -462,6 +505,7 @@ static int max77705_property_is_writeable(struct power_supply *psy,
  	switch (psp) {
  	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
  	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
