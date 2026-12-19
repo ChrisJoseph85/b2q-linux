@@ -51,3 +51,52 @@ jobs:
         with:
           name: b2q-kernel
           path: out/
+
+  build-permissive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      UPSTREAM_COMMIT: d74658b96e25068f71203c4be3d2c2c827f8b10c
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch upstream source at pinned commit
+        run: |
+          mkdir src && git -C src init
+          git -C src fetch --depth 1 https://github.com/torvalds/linux.git "${UPSTREAM_COMMIT}"
+          git -C src checkout FETCH_HEAD
+
+      - name: Apply b2q patch and permissive config
+        run: |
+          cd src
+          patch -p1 < ../patch/b2q-support.patch
+          cp ../config/arm64-b2q.config .config
+          cat ../config/arm64-b2q-permissive.fragment >> .config
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev lz4 zstd cpio
+
+      - name: Build permissive Image, b2q DTB and modules
+        run: |
+          cd src
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- qcom/sm8350-samsung-b2q.dtb qcom/sm8350-samsung-b2q-full.dtb
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          cp src/arch/arm64/boot/Image out/
+          cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q.dtb out/
+          cp src/arch/arm64/boot/dts/qcom/sm8350-samsung-b2q-full.dtb out/
+          make -C src ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            INSTALL_MOD_PATH="$PWD/out/modules" INSTALL_MOD_STRIP=1 modules_install
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b2q-kernel-permissive
+          path: out/
